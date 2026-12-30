@@ -1,0 +1,1557 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardList,
+  Database,
+  ImagePlus,
+  KeyRound,
+  LogOut,
+  MessageCircle,
+  Package,
+  Pencil,
+  Plus,
+  Save,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { BrandLogo } from '@/components/BrandLogo';
+import { Toast, type ToastMessage } from '@/components/Toast';
+import { WheelIllustration } from '@/components/WheelIllustration';
+import {
+  DEFAULT_STORE_SETTINGS,
+  INITIAL_GALLERY,
+  INITIAL_WHEELS,
+} from '@/data/mockData';
+import {
+  createGalleryItem,
+  createWheel,
+  deleteBooking,
+  deleteGalleryItem,
+  deleteWheel,
+  fetchBookings,
+  fetchGallery,
+  fetchStoreSettings,
+  fetchWheels,
+  saveStoreSettings,
+  updateBookingStatus,
+  updateWheel,
+  uploadImageFile,
+} from '@/lib/dataService';
+import { ImageUploadField } from '@/components/admin/ImageUploadField';
+import {
+  buildAdminFollowUpWaMessage,
+  buildWhatsAppUrl,
+  formatRupiah,
+  formatShortDate,
+} from '@/lib/format';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import type {
+  Booking,
+  BookingStatus,
+  GalleryItem,
+  StoreSettings,
+  Wheel,
+  WheelStatus,
+} from '@/types';
+
+type AdminTab = 'bookings' | 'wheels' | 'gallery' | 'settings';
+
+const DEMO_PIN = '1234';
+const SESSION_AUTH_KEY = 'hsr_twb_admin_authenticated';
+
+const BOOKING_STATUS_OPTIONS: BookingStatus[] = [
+  'Menunggu',
+  'Dikonfirmasi',
+  'Selesai',
+  'Batal',
+];
+
+const STATUS_BADGE_MAP: Record<BookingStatus, string> = {
+  Menunggu: 'bg-amber-100 text-amber-800 border-amber-200',
+  Dikonfirmasi: 'bg-blue-100 text-blue-800 border-blue-200',
+  Selesai: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  Batal: 'bg-gray-100 text-gray-600 border-gray-200',
+};
+
+const EMPTY_WHEEL_FORM: Omit<Wheel, 'id' | 'created_at'> = {
+  name: '',
+  ring: 17,
+  width: '7.5',
+  pcd: '5x114.3',
+  offset_et: 'ET40',
+  color: 'Matte Bronze',
+  price_set: 5800000,
+  price_bundle: 9200000,
+  image_url: '',
+  status: 'ready',
+};
+
+const EMPTY_GALLERY_FORM: Omit<GalleryItem, 'id' | 'created_at'> = {
+  car_model: '',
+  wheel_name: '',
+  specs_label: '',
+  image_url: '',
+};
+
+export function AdminDashboard() {
+  const [hydrated, setHydrated] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('bookings');
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const [store, setStore] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(
+    DEFAULT_STORE_SETTINGS
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [wheels, setWheels] = useState<Wheel[]>(INITIAL_WHEELS);
+  const [gallery, setGallery] = useState<GalleryItem[]>(INITIAL_GALLERY);
+
+  // Wheel Modal State
+  const [wheelModalOpen, setWheelModalOpen] = useState(false);
+  const [editingWheelId, setEditingWheelId] = useState<string | null>(null);
+  const [wheelForm, setWheelForm] = useState(EMPTY_WHEEL_FORM);
+  const [wheelImageFile, setWheelImageFile] = useState<File | null>(null);
+  const [savingWheel, setSavingWheel] = useState(false);
+
+  // Gallery Modal State
+  const [galleryModalOpen, setGalleryModalOpen] = useState(false);
+  const [galleryForm, setGalleryForm] = useState(EMPTY_GALLERY_FORM);
+  const [galleryImageFile, setGalleryImageFile] = useState<File | null>(null);
+  const [savingGallery, setSavingGallery] = useState(false);
+
+  const showToast = useCallback((type: ToastMessage['type'], text: string) => {
+    setToast({ id: Date.now(), type, text });
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    const [s, b, w, g] = await Promise.all([
+      fetchStoreSettings(),
+      fetchBookings(),
+      fetchWheels(),
+      fetchGallery(),
+    ]);
+    setStore(s);
+    setSettingsDraft(s);
+    setBookings(b);
+    setWheels(w);
+    setGallery(g);
+  }, []);
+
+  useEffect(() => {
+    setHydrated(true);
+    try {
+      if (window.sessionStorage.getItem(SESSION_AUTH_KEY) === 'true') {
+        setAuthenticated(true);
+      }
+    } catch {
+      // Ignore storage access issue
+    }
+    loadAll();
+  }, [loadAll]);
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim() === DEMO_PIN) {
+      setAuthenticated(true);
+      setPinError('');
+      try {
+        window.sessionStorage.setItem(SESSION_AUTH_KEY, 'true');
+      } catch {
+        // ignore
+      }
+    } else {
+      setPinError('PIN salah. Gunakan PIN demo: 1234');
+    }
+  };
+
+  const handleLogout = () => {
+    setAuthenticated(false);
+    setPinInput('');
+    try {
+      window.sessionStorage.removeItem(SESSION_AUTH_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Stats
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const stats = useMemo(
+    () => ({
+      readyWheels: wheels.filter((w) => w.status === 'ready').length,
+      soldWheels: wheels.filter((w) => w.status === 'sold').length,
+      todayBookings: bookings.filter((b) => b.visit_date === todayStr).length,
+      totalBookings: bookings.length,
+    }),
+    [wheels, bookings, todayStr]
+  );
+
+  // Booking Actions
+  const handleStatusChange = async (id: string, status: BookingStatus) => {
+    try {
+      const updated = await updateBookingStatus(id, status);
+      setBookings((prev) => prev.map((b) => (b.id === id ? updated : b)));
+      showToast('success', `Status ${updated.booking_code} diubah ke ${status}.`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal mengubah status.');
+    }
+  };
+
+  const handleDeleteBooking = async (booking: Booking) => {
+    try {
+      await deleteBooking(booking.id);
+      setBookings((prev) => prev.filter((b) => b.id !== booking.id));
+      showToast('success', `Booking ${booking.booking_code} dihapus.`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menghapus booking.');
+    }
+  };
+
+  // Wheel Actions
+  const openAddWheelModal = () => {
+    setEditingWheelId(null);
+    setWheelForm(EMPTY_WHEEL_FORM);
+    setWheelImageFile(null);
+    setWheelModalOpen(true);
+  };
+
+  const openEditWheelModal = (wheel: Wheel) => {
+    setEditingWheelId(wheel.id);
+    setWheelForm({
+      name: wheel.name,
+      ring: wheel.ring,
+      width: wheel.width,
+      pcd: wheel.pcd,
+      offset_et: wheel.offset_et,
+      color: wheel.color,
+      price_set: wheel.price_set,
+      price_bundle: wheel.price_bundle,
+      image_url: wheel.image_url,
+      status: wheel.status,
+    });
+    setWheelImageFile(null);
+    setWheelModalOpen(true);
+  };
+
+  const closeWheelModal = () => {
+    if (savingWheel) return;
+    setWheelModalOpen(false);
+    setWheelImageFile(null);
+  };
+
+  const handleSaveWheel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wheelForm.name.trim()) {
+      showToast('error', 'Nama velg wajib diisi.');
+      return;
+    }
+
+    setSavingWheel(true);
+    try {
+      let imageUrl = wheelForm.image_url;
+      if (wheelImageFile) {
+        imageUrl = await uploadImageFile(wheelImageFile, 'wheels');
+      }
+
+      if (editingWheelId) {
+        const updated = await updateWheel(editingWheelId, {
+          ...wheelForm,
+          image_url: imageUrl,
+          ring: Number(wheelForm.ring),
+          price_set: Number(wheelForm.price_set),
+          price_bundle: Number(wheelForm.price_bundle),
+        });
+        setWheels((prev) => prev.map((w) => (w.id === editingWheelId ? updated : w)));
+        showToast('success', `Velg ${updated.name} berhasil diperbarui.`);
+      } else {
+        const created = await createWheel({
+          ...wheelForm,
+          image_url: imageUrl,
+          ring: Number(wheelForm.ring),
+          price_set: Number(wheelForm.price_set),
+          price_bundle: Number(wheelForm.price_bundle),
+        });
+        setWheels((prev) => [created, ...prev]);
+        showToast('success', `Velg ${created.name} ditambahkan ke katalog.`);
+      }
+      setWheelImageFile(null);
+      setWheelModalOpen(false);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan velg.');
+    } finally {
+      setSavingWheel(false);
+    }
+  };
+
+  const handleToggleWheelStatus = async (wheel: Wheel) => {
+    const nextStatus: WheelStatus = wheel.status === 'ready' ? 'sold' : 'ready';
+    try {
+      const updated = await updateWheel(wheel.id, { status: nextStatus });
+      setWheels((prev) => prev.map((w) => (w.id === wheel.id ? updated : w)));
+      showToast(
+        'success',
+        `${wheel.name} ditandai ${nextStatus === 'ready' ? 'Ready Stock' : 'Terjual'}.`
+      );
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal ubah status.');
+    }
+  };
+
+  const handleDeleteWheel = async (wheel: Wheel) => {
+    try {
+      await deleteWheel(wheel.id);
+      setWheels((prev) => prev.filter((w) => w.id !== wheel.id));
+      showToast('success', `Velg ${wheel.name} dihapus.`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menghapus velg.');
+    }
+  };
+
+  // Gallery Actions
+  const openAddGalleryModal = () => {
+    setGalleryForm(EMPTY_GALLERY_FORM);
+    setGalleryImageFile(null);
+    setGalleryModalOpen(true);
+  };
+
+  const closeGalleryModal = () => {
+    if (savingGallery) return;
+    setGalleryModalOpen(false);
+    setGalleryImageFile(null);
+  };
+
+  const handleAddGallery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!galleryForm.car_model.trim() || !galleryForm.wheel_name.trim()) {
+      showToast('error', 'Model mobil dan nama velg wajib diisi.');
+      return;
+    }
+    setSavingGallery(true);
+    try {
+      let imageUrl = galleryForm.image_url;
+      if (galleryImageFile) {
+        imageUrl = await uploadImageFile(galleryImageFile, 'gallery');
+      }
+
+      const created = await createGalleryItem({
+        ...galleryForm,
+        image_url: imageUrl,
+      });
+      setGallery((prev) => [created, ...prev]);
+      setGalleryForm(EMPTY_GALLERY_FORM);
+      setGalleryImageFile(null);
+      setGalleryModalOpen(false);
+      showToast('success', 'Foto galeri berhasil ditambahkan.');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menambah galeri.');
+    } finally {
+      setSavingGallery(false);
+    }
+  };
+
+  const handleDeleteGallery = async (item: GalleryItem) => {
+    try {
+      await deleteGalleryItem(item.id);
+      setGallery((prev) => prev.filter((g) => g.id !== item.id));
+      showToast('success', 'Item galeri dihapus.');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menghapus galeri.');
+    }
+  };
+
+  // Settings Save
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      const saved = await saveStoreSettings({
+        store_name: settingsDraft.store_name.trim(),
+        tagline: settingsDraft.tagline.trim(),
+        whatsapp_number: settingsDraft.whatsapp_number.trim(),
+        display_phone: settingsDraft.display_phone.trim(),
+        address: settingsDraft.address.trim(),
+        opening_hours_weekday: settingsDraft.opening_hours_weekday.trim(),
+        opening_hours_weekend: settingsDraft.opening_hours_weekend.trim(),
+        maps_url: settingsDraft.maps_url.trim(),
+        instagram_handle: settingsDraft.instagram_handle.trim(),
+      });
+      setStore(saved);
+      setSettingsDraft(saved);
+      showToast(
+        'success',
+        'Pengaturan toko berhasil disimpan dan langsung aktif di halaman utama!'
+      );
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen bg-hsr-surface flex items-center justify-center p-4">
+        <p className="text-sm font-semibold text-gray-500">Memuat dashboard...</p>
+      </div>
+    );
+  }
+
+  // Simple PIN Gate
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-hsr-dark flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-2xl bg-white p-6 sm:p-7 shadow-2xl space-y-5">
+          <div className="flex flex-col items-center text-center gap-3">
+            <BrandLogo storeName={store.store_name} />
+            <div>
+              <h1 className="text-xl font-extrabold text-hsr-dark">
+                Admin Dashboard
+              </h1>
+              <p className="text-xs text-gray-500 mt-1">
+                Masukkan PIN admin untuk mengelola booking, stok velg, galeri, dan
+                pengaturan toko.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label
+                htmlFor="admin-pin"
+                className="flex items-center gap-1.5 text-sm font-bold text-hsr-dark mb-1.5"
+              >
+                <KeyRound className="h-4 w-4 text-hsr-red" />
+                PIN Admin
+              </label>
+              <input
+                id="admin-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Masukkan PIN (demo: 1234)"
+                className="hsr-input text-center tracking-[0.35em] font-bold"
+                autoFocus
+              />
+              {pinError && (
+                <p className="text-xs font-semibold text-red-600 mt-1.5">
+                  {pinError}
+                </p>
+              )}
+            </div>
+
+            <button type="submit" className="hsr-btn-primary w-full">
+              Masuk Dashboard
+            </button>
+          </form>
+
+          <div className="pt-3 border-t border-gray-200 flex items-center justify-between text-xs">
+            <span className="text-gray-500">
+              PIN Demo: <strong className="text-hsr-dark">1234</strong>
+            </span>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 font-semibold text-hsr-red hover:underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Kembali ke Toko
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-hsr-surface flex flex-col">
+      <Toast toast={toast} onClose={() => setToast(null)} />
+
+      {/* Top Admin Header */}
+      <header className="sticky top-0 z-30 bg-white border-b border-gray-200">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href="/" className="min-w-0 flex items-center">
+              <BrandLogo storeName={store.store_name} compact />
+            </Link>
+            <span className="hidden sm:inline-flex items-center rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-600 uppercase">
+              Admin
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                isSupabaseConfigured
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              }`}
+            >
+              <Database className="h-3 w-3" />
+              {isSupabaseConfigured ? 'Supabase Connected' : 'Mode Mock Lokal'}
+            </span>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border border-gray-200 text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span className="hidden sm:inline">Lihat Website</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs sm:text-sm font-semibold text-gray-800"
+              aria-label="Keluar admin"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">Keluar</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        {/* Stats Cards (2 cols mobile, 4 cols desktop) */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="rounded-2xl bg-white border border-gray-200 p-4 shadow-card">
+            <p className="text-xs font-semibold text-gray-500">Total Velg Ready</p>
+            <p className="font-display text-3xl sm:text-4xl font-extrabold text-emerald-600 mt-1">
+              {stats.readyWheels}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white border border-gray-200 p-4 shadow-card">
+            <p className="text-xs font-semibold text-gray-500">Booking Hari Ini</p>
+            <p className="font-display text-3xl sm:text-4xl font-extrabold text-hsr-red mt-1">
+              {stats.todayBookings}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white border border-gray-200 p-4 shadow-card">
+            <p className="text-xs font-semibold text-gray-500">Total Booking</p>
+            <p className="font-display text-3xl sm:text-4xl font-extrabold text-hsr-dark mt-1">
+              {stats.totalBookings}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white border border-gray-200 p-4 shadow-card">
+            <p className="text-xs font-semibold text-gray-500">Velg Terjual</p>
+            <p className="font-display text-3xl sm:text-4xl font-extrabold text-gray-600 mt-1">
+              {stats.soldWheels}
+            </p>
+          </div>
+        </section>
+
+        {/* Tabs Navigation (Scrollable pills on mobile) */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+          {[
+            { id: 'bookings' as AdminTab, label: 'Antrean Booking', icon: ClipboardList },
+            { id: 'wheels' as AdminTab, label: 'Kelola Stok Velg', icon: Package },
+            { id: 'gallery' as AdminTab, label: 'Galeri Mobil', icon: ImagePlus },
+            { id: 'settings' as AdminTab, label: 'Pengaturan Toko', icon: Settings },
+          ].map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`shrink-0 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-sm font-bold border transition-all ${
+                  active
+                    ? 'bg-hsr-dark border-hsr-dark text-white shadow-sm'
+                    : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ======================================================
+            TAB 1: BOOKINGS
+        ====================================================== */}
+        {activeTab === 'bookings' && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg sm:text-xl font-extrabold text-hsr-dark">
+                Daftar Antrean Booking ({bookings.length})
+              </h2>
+            </div>
+
+            {bookings.length === 0 ? (
+              <div className="rounded-2xl bg-white border border-gray-200 p-8 text-center text-sm text-gray-500">
+                Belum ada data booking fitting masuk.
+              </div>
+            ) : (
+              <>
+                {/* Mobile Card List */}
+                <div className="md:hidden space-y-3">
+                  {bookings.map((b) => {
+                    const waHref = buildWhatsAppUrl(
+                      b.phone,
+                      buildAdminFollowUpWaMessage(b, store)
+                    );
+                    return (
+                      <div
+                        key={b.id}
+                        className="rounded-2xl bg-white border border-gray-200 p-4 shadow-card space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-xs font-extrabold text-hsr-red">
+                              {b.booking_code}
+                            </span>
+                            <h3 className="text-base font-extrabold text-hsr-dark">
+                              {b.customer_name}
+                            </h3>
+                            <p className="text-xs text-gray-500">{b.phone}</p>
+                          </div>
+                          <span
+                            className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                              STATUS_BADGE_MAP[b.status]
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs bg-hsr-surface rounded-xl p-3">
+                          <div>
+                            <p className="text-gray-500">Mobil</p>
+                            <p className="font-bold text-gray-900">{b.car_model}</p>
+                          </div>
+                          <div>
+                            <p className="text-gray-500">Velg</p>
+                            <p className="font-bold text-gray-900">{b.wheel_name}</p>
+                          </div>
+                          <div className="col-span-2 flex items-center gap-1.5 text-gray-700 pt-1 border-t border-gray-200">
+                            <CalendarDays className="h-3.5 w-3.5 text-hsr-red" />
+                            <span>
+                              {formatShortDate(b.visit_date)} • {b.visit_time} WIB
+                            </span>
+                          </div>
+                        </div>
+
+                        {b.trade_in_estimate && (
+                          <p className="text-xs text-gray-600 italic">
+                            {b.trade_in_estimate}
+                          </p>
+                        )}
+
+                        <div className="flex flex-col gap-2 pt-1">
+                          <select
+                            aria-label={`Ubah status ${b.booking_code}`}
+                            value={b.status}
+                            onChange={(e) =>
+                              handleStatusChange(b.id, e.target.value as BookingStatus)
+                            }
+                            className="hsr-select text-sm"
+                          >
+                            {BOOKING_STATUS_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                Status: {opt}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="grid grid-cols-2 gap-2">
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                              Chat WA
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBooking(b)}
+                              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              Hapus
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden md:block rounded-2xl bg-white border border-gray-200 shadow-card overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-hsr-surface border-b border-gray-200 text-xs uppercase tracking-wider text-gray-500">
+                        <th className="py-3.5 px-4 font-bold">Kode</th>
+                        <th className="py-3.5 px-4 font-bold">Pelanggan</th>
+                        <th className="py-3.5 px-4 font-bold">Mobil & Velg</th>
+                        <th className="py-3.5 px-4 font-bold">Jadwal</th>
+                        <th className="py-3.5 px-4 font-bold">Status</th>
+                        <th className="py-3.5 px-4 font-bold text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-sm">
+                      {bookings.map((b) => {
+                        const waHref = buildWhatsAppUrl(
+                          b.phone,
+                          buildAdminFollowUpWaMessage(b, store)
+                        );
+                        return (
+                          <tr key={b.id} className="hover:bg-gray-50/70">
+                            <td className="py-3.5 px-4 font-extrabold text-hsr-red whitespace-nowrap">
+                              {b.booking_code}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <p className="font-bold text-hsr-dark">{b.customer_name}</p>
+                              <p className="text-xs text-gray-500">{b.phone}</p>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <p className="font-bold text-gray-900">{b.car_model}</p>
+                              <p className="text-xs text-gray-600">{b.wheel_name}</p>
+                              {b.trade_in_estimate && (
+                                <p className="text-[11px] text-amber-700 mt-0.5 max-w-xs truncate">
+                                  {b.trade_in_estimate}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                              <p className="font-bold text-gray-900">
+                                {formatShortDate(b.visit_date)}
+                              </p>
+                              <p className="text-gray-500">{b.visit_time} WIB</p>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <select
+                                aria-label={`Status ${b.booking_code}`}
+                                value={b.status}
+                                onChange={(e) =>
+                                  handleStatusChange(
+                                    b.id,
+                                    e.target.value as BookingStatus
+                                  )
+                                }
+                                className={`h-9 rounded-lg border px-2.5 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-hsr-red/20 ${
+                                  STATUS_BADGE_MAP[b.status]
+                                }`}
+                              >
+                                {BOOKING_STATUS_OPTIONS.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  WA
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteBooking(b)}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                                  aria-label={`Hapus booking ${b.booking_code}`}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ======================================================
+            TAB 2: WHEELS INVENTORY
+        ====================================================== */}
+        {activeTab === 'wheels' && (
+          <section className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-lg sm:text-xl font-extrabold text-hsr-dark">
+                Stok Velg Lokal ({wheels.length} model)
+              </h2>
+              <button
+                type="button"
+                onClick={openAddWheelModal}
+                className="hsr-btn-primary w-full sm:w-auto"
+              >
+                <Plus className="h-4 w-4" />
+                Tambah Velg Baru
+              </button>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="md:hidden space-y-3">
+              {wheels.map((w) => {
+                const isReady = w.status === 'ready';
+                return (
+                  <div
+                    key={w.id}
+                    className="rounded-2xl bg-white border border-gray-200 p-4 shadow-card space-y-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-16 w-16 rounded-xl bg-hsr-surface border border-gray-100 shrink-0 overflow-hidden">
+                        <WheelIllustration
+                          name={w.name}
+                          color={w.color}
+                          ring={w.ring}
+                          imageUrl={w.image_url}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-base font-extrabold text-hsr-dark truncate">
+                          {w.name}
+                        </h3>
+                        <p className="text-xs text-gray-500">
+                          R{w.ring} × {w.width}JJ • {w.pcd} • {w.offset_et}
+                        </p>
+                        <p className="text-xs font-semibold text-gray-700 mt-0.5">
+                          {w.color}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-hsr-surface rounded-xl p-3">
+                      <div>
+                        <span className="text-gray-500">Velg Only</span>
+                        <p className="font-bold text-hsr-dark">
+                          {formatRupiah(w.price_set)}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-gray-500">Paket + Ban</span>
+                        <p className="font-bold text-hsr-red">
+                          {formatRupiah(w.price_bundle)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWheelStatus(w)}
+                        className={`min-h-[44px] rounded-xl text-xs font-bold border transition ${
+                          isReady
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-gray-100 border-gray-300 text-gray-700'
+                        }`}
+                      >
+                        {isReady ? 'Ready' : 'Terjual'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditWheelModal(w)}
+                        className="inline-flex items-center justify-center gap-1 min-h-[44px] rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-800 hover:bg-gray-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWheel(w)}
+                        className="inline-flex items-center justify-center gap-1 min-h-[44px] rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block rounded-2xl bg-white border border-gray-200 shadow-card overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-hsr-surface border-b border-gray-200 text-xs uppercase tracking-wider text-gray-500">
+                    <th className="py-3.5 px-4 font-bold">Model Velg</th>
+                    <th className="py-3.5 px-4 font-bold">Spesifikasi</th>
+                    <th className="py-3.5 px-4 font-bold">Velg Only</th>
+                    <th className="py-3.5 px-4 font-bold">Paket + Ban</th>
+                    <th className="py-3.5 px-4 font-bold">Status</th>
+                    <th className="py-3.5 px-4 font-bold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-sm">
+                  {wheels.map((w) => {
+                    const isReady = w.status === 'ready';
+                    return (
+                      <tr key={w.id} className="hover:bg-gray-50/70">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="h-12 w-12 rounded-lg bg-hsr-surface border border-gray-100 shrink-0 overflow-hidden">
+                              <WheelIllustration
+                                name={w.name}
+                                color={w.color}
+                                ring={w.ring}
+                                imageUrl={w.image_url}
+                              />
+                            </div>
+                            <div>
+                              <p className="font-bold text-hsr-dark">{w.name}</p>
+                              <p className="text-xs text-gray-500">{w.color}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-gray-700">
+                          <p className="font-bold">
+                            R{w.ring} × {w.width}JJ • {w.offset_et}
+                          </p>
+                          <p className="text-gray-500">PCD {w.pcd}</p>
+                        </td>
+                        <td className="py-3 px-4 font-bold text-gray-900 whitespace-nowrap">
+                          {formatRupiah(w.price_set)}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-hsr-red whitespace-nowrap">
+                          {formatRupiah(w.price_bundle)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleWheelStatus(w)}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${
+                              isReady
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                : 'bg-gray-100 border-gray-300 text-gray-700 hover:bg-gray-200'
+                            }`}
+                          >
+                            {isReady ? 'Ready Stock' : 'Terjual / Inden'}
+                          </button>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditWheelModal(w)}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100"
+                              aria-label={`Edit ${w.name}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteWheel(w)}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                              aria-label={`Hapus ${w.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* ======================================================
+            TAB 3: GALLERY
+        ====================================================== */}
+        {activeTab === 'gallery' && (
+          <section className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-lg sm:text-xl font-extrabold text-hsr-dark">
+                Galeri Mobil Pelanggan ({gallery.length} foto)
+              </h2>
+              <button
+                type="button"
+                onClick={openAddGalleryModal}
+                className="hsr-btn-primary w-full sm:w-auto"
+              >
+                <Plus className="h-4 w-4" />
+                Tambah Foto Galeri
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {gallery.map((item) => (
+                <article
+                  key={item.id}
+                  className="rounded-2xl bg-white border border-gray-200 overflow-hidden shadow-card flex flex-col"
+                >
+                  <div className="aspect-[4/3] bg-gray-900 overflow-hidden relative">
+                    {item.image_url ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={item.image_url}
+                        alt={item.car_model}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-gray-400 text-xs">
+                        Tanpa Foto
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-hsr-dark">
+                        {item.car_model} — {item.wheel_name}
+                      </h3>
+                      <p className="text-xs text-gray-500 mt-0.5">{item.specs_label}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteGallery(item)}
+                      className="mt-auto inline-flex items-center justify-center gap-1.5 min-h-[42px] rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Hapus Foto
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ======================================================
+            TAB 4: STORE SETTINGS
+        ====================================================== */}
+        {activeTab === 'settings' && (
+          <section className="max-w-3xl space-y-4">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-hsr-dark">
+                Pengaturan Toko (Store Settings)
+              </h2>
+              <p className="text-sm text-gray-600 mt-0.5">
+                Semua perubahan di sini otomatis tampil di navbar, hero, link WhatsApp,
+                dan footer halaman pelanggan tanpa edit kode.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleSaveSettings}
+              className="rounded-2xl bg-white border border-gray-200 p-5 sm:p-6 shadow-card space-y-5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label htmlFor="s-name" className="block text-sm font-bold mb-1.5">
+                    Nama Toko
+                  </label>
+                  <input
+                    id="s-name"
+                    type="text"
+                    required
+                    value={settingsDraft.store_name}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        store_name: e.target.value,
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="s-tagline" className="block text-sm font-bold mb-1.5">
+                    Tagline Hero
+                  </label>
+                  <input
+                    id="s-tagline"
+                    type="text"
+                    required
+                    value={settingsDraft.tagline}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        tagline: e.target.value,
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="s-wa" className="block text-sm font-bold mb-1.5">
+                    Nomor WhatsApp (Format 628...)
+                  </label>
+                  <input
+                    id="s-wa"
+                    type="text"
+                    required
+                    value={settingsDraft.whatsapp_number}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        whatsapp_number: e.target.value,
+                      }))
+                    }
+                    placeholder="6281119949129"
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="s-phone" className="block text-sm font-bold mb-1.5">
+                    Nomor Telepon Tampil
+                  </label>
+                  <input
+                    id="s-phone"
+                    type="text"
+                    required
+                    value={settingsDraft.display_phone}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        display_phone: e.target.value,
+                      }))
+                    }
+                    placeholder="0811-1994-9129"
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="s-address" className="block text-sm font-bold mb-1.5">
+                    Alamat Lengkap
+                  </label>
+                  <textarea
+                    id="s-address"
+                    rows={3}
+                    required
+                    value={settingsDraft.address}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        address: e.target.value,
+                      }))
+                    }
+                    className="hsr-textarea"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="s-weekday" className="block text-sm font-bold mb-1.5">
+                    Jam Operasional Hari Kerja
+                  </label>
+                  <input
+                    id="s-weekday"
+                    type="text"
+                    required
+                    value={settingsDraft.opening_hours_weekday}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        opening_hours_weekday: e.target.value,
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="s-weekend" className="block text-sm font-bold mb-1.5">
+                    Jam Operasional Akhir Pekan
+                  </label>
+                  <input
+                    id="s-weekend"
+                    type="text"
+                    required
+                    value={settingsDraft.opening_hours_weekend}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        opening_hours_weekend: e.target.value,
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="s-maps" className="block text-sm font-bold mb-1.5">
+                    Link Google Maps
+                  </label>
+                  <input
+                    id="s-maps"
+                    type="url"
+                    required
+                    value={settingsDraft.maps_url}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        maps_url: e.target.value,
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="s-ig" className="block text-sm font-bold mb-1.5">
+                    Username Instagram
+                  </label>
+                  <input
+                    id="s-ig"
+                    type="text"
+                    required
+                    value={settingsDraft.instagram_handle}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({
+                        ...prev,
+                        instagram_handle: e.target.value,
+                      }))
+                    }
+                    placeholder="@hsrteamworksbekasi"
+                    className="hsr-input"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-gray-100">
+                <p className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  Tersinkron otomatis dengan halaman pelanggan
+                </p>
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="hsr-btn-primary w-full sm:w-auto"
+                >
+                  <Save className="h-4 w-4" />
+                  {savingSettings ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+      </main>
+
+      {/* Wheel Add/Edit Modal */}
+      {wheelModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="absolute inset-0 bg-gray-950/60"
+            onClick={closeWheelModal}
+          />
+          <div className="relative w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-hsr-surface">
+              <h3 className="text-lg font-extrabold text-hsr-dark">
+                {editingWheelId ? 'Edit Data Velg' : 'Tambah Velg Baru'}
+              </h3>
+              <button
+                type="button"
+                onClick={closeWheelModal}
+                disabled={savingWheel}
+                className="h-10 w-10 inline-flex items-center justify-center rounded-xl border border-gray-200 bg-white disabled:opacity-50"
+                aria-label="Tutup modal velg"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveWheel}
+              className="flex-1 min-h-0 overflow-y-auto px-5 pt-6 pb-6 space-y-4"
+            >
+              <div>
+                <label className="block text-sm font-bold text-hsr-dark mb-1.5">
+                  Nama Model Velg *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={wheelForm.name}
+                  onChange={(e) =>
+                    setWheelForm((p) => ({ ...p, name: e.target.value }))
+                  }
+                  placeholder="Contoh: HSR Myth01"
+                  className="hsr-input"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold mb-1">Ring</label>
+                  <select
+                    value={wheelForm.ring}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({ ...p, ring: Number(e.target.value) }))
+                    }
+                    className="hsr-select"
+                  >
+                    {[15, 16, 17, 18, 19, 20].map((r) => (
+                      <option key={r} value={r}>
+                        R{r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold mb-1">Lebar (JJ)</label>
+                  <input
+                    type="text"
+                    required
+                    value={wheelForm.width}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({ ...p, width: e.target.value }))
+                    }
+                    placeholder="7.5"
+                    className="hsr-input"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold mb-1">PCD</label>
+                  <input
+                    type="text"
+                    required
+                    value={wheelForm.pcd}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({ ...p, pcd: e.target.value }))
+                    }
+                    placeholder="5x114.3"
+                    className="hsr-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold mb-1">Offset (ET)</label>
+                  <input
+                    type="text"
+                    required
+                    value={wheelForm.offset_et}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({ ...p, offset_et: e.target.value }))
+                    }
+                    placeholder="ET40"
+                    className="hsr-input"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold mb-1">Warna / Finish</label>
+                  <input
+                    type="text"
+                    required
+                    value={wheelForm.color}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({ ...p, color: e.target.value }))
+                    }
+                    placeholder="Matte Bronze"
+                    className="hsr-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold mb-1">Status</label>
+                  <select
+                    value={wheelForm.status}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({
+                        ...p,
+                        status: e.target.value as WheelStatus,
+                      }))
+                    }
+                    className="hsr-select"
+                  >
+                    <option value="ready">Ready Stock</option>
+                    <option value="sold">Terjual / Inden</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold mb-1">
+                    Harga Velg Only (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={wheelForm.price_set}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({
+                        ...p,
+                        price_set: Number(e.target.value),
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold mb-1">
+                    Harga Paket + Ban (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={wheelForm.price_bundle}
+                    onChange={(e) =>
+                      setWheelForm((p) => ({
+                        ...p,
+                        price_bundle: Number(e.target.value),
+                      }))
+                    }
+                    className="hsr-input"
+                  />
+                </div>
+              </div>
+              <ImageUploadField
+                label="Upload Foto Velg (Opsional)"
+                helperText="Kosongkan untuk tetap memakai ilustrasi velg otomatis. Di mode mock lokal, foto dikompres otomatis agar ringan di browser."
+                currentImageUrl={wheelForm.image_url}
+                selectedFile={wheelImageFile}
+                onFileSelect={setWheelImageFile}
+                onRemoveCurrentImage={() =>
+                  setWheelForm((p) => ({ ...p, image_url: '' }))
+                }
+                disabled={savingWheel}
+                aspectClass="aspect-[4/3]"
+              />
+
+              <button
+                type="submit"
+                disabled={savingWheel}
+                className="hsr-btn-primary w-full disabled:opacity-70"
+              >
+                {savingWheel
+                  ? wheelImageFile
+                    ? 'Mengupload...'
+                    : 'Menyimpan...'
+                  : 'Simpan Data Velg'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Gallery Add Modal */}
+      {galleryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="absolute inset-0 bg-gray-950/60"
+            onClick={closeGalleryModal}
+          />
+          <div className="relative w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-hsr-surface">
+              <h3 className="text-lg font-extrabold text-hsr-dark">
+                Tambah Foto Galeri Pelanggan
+              </h3>
+              <button
+                type="button"
+                onClick={closeGalleryModal}
+                disabled={savingGallery}
+                className="h-10 w-10 inline-flex items-center justify-center rounded-xl border border-gray-200 bg-white disabled:opacity-50"
+                aria-label="Tutup modal galeri"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleAddGallery}
+              className="flex-1 min-h-0 overflow-y-auto px-5 pt-6 pb-6 space-y-4"
+            >
+              <div>
+                <label className="block text-sm font-bold mb-1">Tipe Mobil *</label>
+                <input
+                  type="text"
+                  required
+                  value={galleryForm.car_model}
+                  onChange={(e) =>
+                    setGalleryForm((p) => ({ ...p, car_model: e.target.value }))
+                  }
+                  placeholder="Contoh: Honda Civic Turbo"
+                  className="hsr-input"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold mb-1">
+                  Nama Velg Terpasang *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={galleryForm.wheel_name}
+                  onChange={(e) =>
+                    setGalleryForm((p) => ({ ...p, wheel_name: e.target.value }))
+                  }
+                  placeholder="Contoh: HSR Kumamoto R18"
+                  className="hsr-input"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold mb-1">
+                  Tag Spesifikasi *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={galleryForm.specs_label}
+                  onChange={(e) =>
+                    setGalleryForm((p) => ({ ...p, specs_label: e.target.value }))
+                  }
+                  placeholder="Contoh: Ban 235/40 | Rata Fender Harian"
+                  className="hsr-input"
+                />
+              </div>
+              <ImageUploadField
+                label="Upload Foto Mobil Pelanggan (Opsional)"
+                helperText="Pilih langsung dari galeri HP atau folder laptop. Di mode Supabase, file tersimpan ke bucket images/gallery."
+                currentImageUrl={galleryForm.image_url}
+                selectedFile={galleryImageFile}
+                onFileSelect={setGalleryImageFile}
+                onRemoveCurrentImage={() =>
+                  setGalleryForm((p) => ({ ...p, image_url: '' }))
+                }
+                disabled={savingGallery}
+                aspectClass="aspect-[4/3]"
+              />
+
+              <button
+                type="submit"
+                disabled={savingGallery}
+                className="hsr-btn-primary w-full disabled:opacity-70"
+              >
+                {savingGallery
+                  ? galleryImageFile
+                    ? 'Mengupload...'
+                    : 'Menyimpan...'
+                  : 'Tambahkan ke Galeri'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
