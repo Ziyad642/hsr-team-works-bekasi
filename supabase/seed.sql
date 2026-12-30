@@ -87,3 +87,28 @@ values
   ('TWB-1025', 'Dimas Nugroho', '085711223344', 'Honda Brio', 'HSR Boroko R16', current_date, '14:00', '', 'Menunggu'),
   ('TWB-1026', 'Arif Santoso', '081377665522', 'Toyota Innova Reborn', 'HSR Kumamoto R18', current_date + 1, '10:00', 'Estimasi Tukar Tambah: Rp 3.000.000 – Rp 3.900.000', 'Menunggu')
 on conflict (booking_code) do nothing;
+
+-- 6. Data Pengaturan Kalkulator Tukar Tambah Default
+insert into public.trade_in_settings (
+  id,
+  base_prices,
+  ring_bonuses,
+  wheel_condition_multipliers,
+  tire_condition_bonuses,
+  range_spread
+)
+values (
+  1,
+  '{"oem_steel": 700000, "oem_alloy": 1850000, "aftermarket": 2300000}'::jsonb,
+  '{"R14": 0, "R15": 380000, "R16": 760000, "R17": 1140000, "R18": 1520000, "R19": 1900000, "R20": 2280000}'::jsonb,
+  '{"mulus": 100, "lecet": 82, "peang": 58}'::jsonb,
+  '{"tipis": 50000, "sedang": 350000, "tebal": 750000}'::jsonb,
+  12
+)
+on conflict (id) do update set
+  base_prices = excluded.base_prices,
+  ring_bonuses = excluded.ring_bonuses,
+  wheel_condition_multipliers = excluded.wheel_condition_multipliers,
+  tire_condition_bonuses = excluded.tire_condition_bonuses,
+  range_spread = excluded.range_spread,
+  updated_at = now();

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Calculator, Check, Info } from 'lucide-react';
+import { DEFAULT_TRADE_IN_SETTINGS } from '@/data/mockData';
 import {
   calculateTradeIn,
   formatRupiah,
@@ -9,8 +10,10 @@ import {
   type TireCondition,
   type WheelCondition,
 } from '@/lib/format';
+import type { TradeInSettings } from '@/types';
 
 interface TradeInCalculatorProps {
+  settings?: TradeInSettings;
   appliedEstimate: string;
   onApplyEstimate: (estimateText: string) => void;
 }
@@ -25,8 +28,8 @@ const RING_OPTIONS = [14, 15, 16, 17, 18, 19, 20];
 
 const WHEEL_CONDITIONS: { value: WheelCondition; label: string }[] = [
   { value: 'mulus', label: 'Mulus / Normal' },
-  { value: 'baret', label: 'Baret Halus / Lecet' },
-  { value: 'penyok', label: 'Penyok / Retak / Repaint' },
+  { value: 'lecet', label: 'Lecet / Baret Halus' },
+  { value: 'peang', label: 'Peang / Retak / Repaint' },
 ];
 
 const TIRE_CONDITIONS: { value: TireCondition; label: string }[] = [
@@ -36,6 +39,7 @@ const TIRE_CONDITIONS: { value: TireCondition; label: string }[] = [
 ];
 
 export function TradeInCalculator({
+  settings = DEFAULT_TRADE_IN_SETTINGS,
   appliedEstimate,
   onApplyEstimate,
 }: TradeInCalculatorProps) {
@@ -46,13 +50,16 @@ export function TradeInCalculator({
 
   const result = useMemo(
     () =>
-      calculateTradeIn({
-        wheelType,
-        ring,
-        wheelCondition,
-        tireCondition,
-      }),
-    [wheelType, ring, wheelCondition, tireCondition]
+      calculateTradeIn(
+        {
+          wheelType,
+          ring,
+          wheelCondition,
+          tireCondition,
+        },
+        settings
+      ),
+    [wheelType, ring, wheelCondition, tireCondition, settings]
   );
 
   const isApplied = appliedEstimate === result.summaryText;

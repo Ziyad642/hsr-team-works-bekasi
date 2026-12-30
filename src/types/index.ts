@@ -76,3 +76,27 @@ export interface FitmentRecommendation {
   tireRecommendation: string;
   advice: string;
 }
+
+export type RingBonusKey = 'R14' | 'R15' | 'R16' | 'R17' | 'R18' | 'R19' | 'R20';
+
+export interface TradeInSettings {
+  id: number;
+  base_prices: {
+    oem_steel: number;
+    oem_alloy: number;
+    aftermarket: number;
+  };
+  ring_bonuses: Record<RingBonusKey, number>;
+  wheel_condition_multipliers: {
+    mulus: number;
+    lecet: number;
+    peang: number;
+  };
+  tire_condition_bonuses: {
+    tipis: number;
+    sedang: number;
+    tebal: number;
+  };
+  range_spread: number;
+  updated_at?: string;
+}

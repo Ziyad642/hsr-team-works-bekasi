@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Calculator,
   CalendarDays,
   Car,
   CheckCircle2,
@@ -18,6 +19,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
   Settings,
   Trash2,
@@ -28,6 +30,7 @@ import { Toast, type ToastMessage } from '@/components/Toast';
 import { WheelIllustration } from '@/components/WheelIllustration';
 import {
   DEFAULT_STORE_SETTINGS,
+  DEFAULT_TRADE_IN_SETTINGS,
   INITIAL_CAR_FITMENTS,
   INITIAL_GALLERY,
   INITIAL_WHEELS,
@@ -44,8 +47,10 @@ import {
   fetchCarFitments,
   fetchGallery,
   fetchStoreSettings,
+  fetchTradeInSettings,
   fetchWheels,
   saveStoreSettings,
+  saveTradeInSettings,
   updateBookingStatus,
   updateCarFitment,
   updateWheel,
@@ -55,6 +60,7 @@ import { ImageUploadField } from '@/components/admin/ImageUploadField';
 import {
   buildAdminFollowUpWaMessage,
   buildWhatsAppUrl,
+  calculateTradeIn,
   formatRupiah,
   formatShortDate,
 } from '@/lib/format';
@@ -64,12 +70,22 @@ import type {
   BookingStatus,
   CarFitment,
   GalleryItem,
+  RingBonusKey,
   StoreSettings,
+  TradeInSettings,
   Wheel,
   WheelStatus,
 } from '@/types';
 
-type AdminTab = 'bookings' | 'wheels' | 'fitments' | 'gallery' | 'settings';
+type AdminTab =
+  | 'bookings'
+  | 'wheels'
+  | 'fitments'
+  | 'gallery'
+  | 'tradein'
+  | 'settings';
+
+const RING_KEYS: RingBonusKey[] = ['R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20'];
 
 const ADMIN_PASSWORD =
   process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'HSR123@gmail.com';
@@ -156,6 +172,11 @@ export function AdminDashboard() {
   );
   const [savingSettings, setSavingSettings] = useState(false);
 
+  const [tradeInDraft, setTradeInDraft] = useState<TradeInSettings>(
+    DEFAULT_TRADE_IN_SETTINGS
+  );
+  const [savingTradeIn, setSavingTradeIn] = useState(false);
+
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [wheels, setWheels] = useState<Wheel[]>(INITIAL_WHEELS);
   const [fitments, setFitments] = useState<CarFitment[]>(INITIAL_CAR_FITMENTS);
@@ -187,8 +208,9 @@ export function AdminDashboard() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    const [s, b, w, f, g] = await Promise.all([
+    const [s, t, b, w, f, g] = await Promise.all([
       fetchStoreSettings(),
+      fetchTradeInSettings(),
       fetchBookings(),
       fetchWheels(),
       fetchCarFitments(),
@@ -196,6 +218,7 @@ export function AdminDashboard() {
     ]);
     setStore(s);
     setSettingsDraft(s);
+    setTradeInDraft(t);
     setBookings(b);
     setWheels(w);
     setFitments(f);
@@ -518,6 +541,49 @@ export function AdminDashboard() {
     }
   };
 
+  const handleSaveTradeIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTradeIn(true);
+    try {
+      const saved = await saveTradeInSettings({
+        base_prices: tradeInDraft.base_prices,
+        ring_bonuses: tradeInDraft.ring_bonuses,
+        wheel_condition_multipliers: tradeInDraft.wheel_condition_multipliers,
+        tire_condition_bonuses: tradeInDraft.tire_condition_bonuses,
+        range_spread: tradeInDraft.range_spread,
+      });
+      setTradeInDraft(saved);
+      showToast(
+        'success',
+        'Pengaturan kalkulator Tukar Tambah berhasil disimpan dan langsung aktif!'
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan pengaturan tukar tambah.'
+      );
+    } finally {
+      setSavingTradeIn(false);
+    }
+  };
+
+  // Sample preview for admin trade-in tab
+  const tradeInPreview = useMemo(
+    () =>
+      calculateTradeIn(
+        {
+          wheelType: 'oem_alloy',
+          ring: 16,
+          wheelCondition: 'mulus',
+          tireCondition: 'sedang',
+        },
+        tradeInDraft
+      ),
+    [tradeInDraft]
+  );
+
   // Settings Save
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -717,6 +783,7 @@ export function AdminDashboard() {
             { id: 'wheels' as AdminTab, label: 'Kelola Stok Velg', icon: Package },
             { id: 'fitments' as AdminTab, label: 'Data Mobil (Fitment)', icon: Car },
             { id: 'gallery' as AdminTab, label: 'Galeri Mobil', icon: ImagePlus },
+            { id: 'tradein' as AdminTab, label: 'Tukar Tambah', icon: Calculator },
             { id: 'settings' as AdminTab, label: 'Pengaturan Toko', icon: Settings },
           ].map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -1351,7 +1418,371 @@ export function AdminDashboard() {
         )}
 
         {/* ======================================================
-            TAB 4: STORE SETTINGS
+            TAB 5: TRADE-IN SETTINGS
+        ====================================================== */}
+        {activeTab === 'tradein' && (
+          <section className="max-w-4xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-hsr-dark">
+                  Pengaturan Kalkulator Tukar Tambah
+                </h2>
+                <p className="text-sm text-gray-600 mt-0.5">
+                  Atur patokan harga dasar, tambahan per ring, pengali kondisi velg,
+                  bonus ban, dan rentang estimasi min–max secara dinamis.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTradeInDraft(DEFAULT_TRADE_IN_SETTINGS)}
+                className="hsr-btn-outline w-full sm:w-auto shrink-0"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Reset Default
+              </button>
+            </div>
+
+            {/* Live Preview Card */}
+            <div className="rounded-2xl bg-hsr-dark text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider font-bold text-hsr-red">
+                  Simulasi Real-Time
+                </p>
+                <p className="text-xs sm:text-sm text-gray-300 mt-0.5">
+                  OEM Alloy • R16 • Mulus ({tradeInDraft.wheel_condition_multipliers.mulus}%) • Ban Sedang
+                </p>
+              </div>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold text-white shrink-0">
+                {formatRupiah(tradeInPreview.min)}{' '}
+                <span className="text-hsr-red">–</span>{' '}
+                {formatRupiah(tradeInPreview.max)}
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleSaveTradeIn}
+              className="rounded-2xl bg-white border border-gray-200 p-5 sm:p-6 shadow-card space-y-6"
+            >
+              {/* 1. Harga Dasar per Jenis Velg */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-hsr-dark">
+                  1. Harga Dasar per Jenis Velg (Rp)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="ti-steel" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      OEM Kaleng
+                    </label>
+                    <input
+                      id="ti-steel"
+                      type="number"
+                      min={0}
+                      step={50000}
+                      required
+                      value={tradeInDraft.base_prices.oem_steel}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          base_prices: {
+                            ...prev.base_prices,
+                            oem_steel: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ti-alloy" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      OEM Alloy (Racing Bawaan)
+                    </label>
+                    <input
+                      id="ti-alloy"
+                      type="number"
+                      min={0}
+                      step={50000}
+                      required
+                      value={tradeInDraft.base_prices.oem_alloy}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          base_prices: {
+                            ...prev.base_prices,
+                            oem_alloy: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ti-after" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      Aftermarket / Variasi
+                    </label>
+                    <input
+                      id="ti-after"
+                      type="number"
+                      min={0}
+                      step={50000}
+                      required
+                      value={tradeInDraft.base_prices.aftermarket}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          base_prices: {
+                            ...prev.base_prices,
+                            aftermarket: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Tambahan Nilai per Ukuran Ring */}
+              <div className="space-y-3 pt-4 border-t border-gray-100">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-hsr-dark">
+                  2. Tambahan Nilai per Ukuran Ring (Rp)
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+                  {RING_KEYS.map((key) => (
+                    <div key={key}>
+                      <label
+                        htmlFor={`ti-ring-${key}`}
+                        className="block text-xs font-bold text-gray-700 mb-1.5"
+                      >
+                        {key}
+                      </label>
+                      <input
+                        id={`ti-ring-${key}`}
+                        type="number"
+                        min={0}
+                        step={50000}
+                        required
+                        value={tradeInDraft.ring_bonuses[key]}
+                        onChange={(e) =>
+                          setTradeInDraft((prev) => ({
+                            ...prev,
+                            ring_bonuses: {
+                              ...prev.ring_bonuses,
+                              [key]: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="hsr-input px-2.5 text-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. Pengali Kondisi Velg */}
+              <div className="space-y-3 pt-4 border-t border-gray-100">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-hsr-dark">
+                  3. Pengali Kondisi Velg (%)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="ti-mulus" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      Mulus (%)
+                    </label>
+                    <input
+                      id="ti-mulus"
+                      type="number"
+                      min={1}
+                      max={150}
+                      required
+                      value={tradeInDraft.wheel_condition_multipliers.mulus}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          wheel_condition_multipliers: {
+                            ...prev.wheel_condition_multipliers,
+                            mulus: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ti-lecet" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      Lecet / Baret Halus (%)
+                    </label>
+                    <input
+                      id="ti-lecet"
+                      type="number"
+                      min={1}
+                      max={150}
+                      required
+                      value={tradeInDraft.wheel_condition_multipliers.lecet}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          wheel_condition_multipliers: {
+                            ...prev.wheel_condition_multipliers,
+                            lecet: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ti-peang" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      Peang / Retak / Repaint (%)
+                    </label>
+                    <input
+                      id="ti-peang"
+                      type="number"
+                      min={1}
+                      max={150}
+                      required
+                      value={tradeInDraft.wheel_condition_multipliers.peang}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          wheel_condition_multipliers: {
+                            ...prev.wheel_condition_multipliers,
+                            peang: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. Tambahan Kondisi Ban & 5. Range Spread */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4 border-t border-gray-100">
+                <div className="lg:col-span-9 space-y-3">
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-hsr-dark">
+                    4. Tambahan Nilai Kondisi Ban (Rp)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label htmlFor="ti-tipis" className="block text-xs font-bold text-gray-700 mb-1.5">
+                        Ban Tipis (&lt;40%)
+                      </label>
+                      <input
+                        id="ti-tipis"
+                        type="number"
+                        min={0}
+                        step={50000}
+                        required
+                        value={tradeInDraft.tire_condition_bonuses.tipis}
+                        onChange={(e) =>
+                          setTradeInDraft((prev) => ({
+                            ...prev,
+                            tire_condition_bonuses: {
+                              ...prev.tire_condition_bonuses,
+                              tipis: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="hsr-input"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ti-sedang" className="block text-xs font-bold text-gray-700 mb-1.5">
+                        Ban Sedang (40–65%)
+                      </label>
+                      <input
+                        id="ti-sedang"
+                        type="number"
+                        min={0}
+                        step={50000}
+                        required
+                        value={tradeInDraft.tire_condition_bonuses.sedang}
+                        onChange={(e) =>
+                          setTradeInDraft((prev) => ({
+                            ...prev,
+                            tire_condition_bonuses: {
+                              ...prev.tire_condition_bonuses,
+                              sedang: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="hsr-input"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ti-tebal" className="block text-xs font-bold text-gray-700 mb-1.5">
+                        Ban Tebal (70–90%)
+                      </label>
+                      <input
+                        id="ti-tebal"
+                        type="number"
+                        min={0}
+                        step={50000}
+                        required
+                        value={tradeInDraft.tire_condition_bonuses.tebal}
+                        onChange={(e) =>
+                          setTradeInDraft((prev) => ({
+                            ...prev,
+                            tire_condition_bonuses: {
+                              ...prev.tire_condition_bonuses,
+                              tebal: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="hsr-input"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-3 space-y-3">
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-hsr-dark">
+                    5. Rentang Min–Max
+                  </h3>
+                  <div>
+                    <label htmlFor="ti-spread" className="block text-xs font-bold text-gray-700 mb-1.5">
+                      Selisih Bawah/Atas (%)
+                    </label>
+                    <input
+                      id="ti-spread"
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={1}
+                      required
+                      value={tradeInDraft.range_spread}
+                      onChange={(e) =>
+                        setTradeInDraft((prev) => ({
+                          ...prev,
+                          range_spread: Number(e.target.value),
+                        }))
+                      }
+                      className="hsr-input"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-gray-100">
+                <p className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  Tersinkron otomatis dengan kalkulator di halaman utama
+                </p>
+                <button
+                  type="submit"
+                  disabled={savingTradeIn}
+                  className="hsr-btn-primary w-full sm:w-auto disabled:opacity-70"
+                >
+                  <Save className="h-4 w-4" />
+                  {savingTradeIn ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {/* ======================================================
+            TAB 6: STORE SETTINGS
         ====================================================== */}
         {activeTab === 'settings' && (
           <section className="max-w-3xl space-y-4">

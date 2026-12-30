@@ -15,6 +15,7 @@ import { TradeInCalculator } from '@/components/TradeInCalculator';
 import { WheelCatalog } from '@/components/WheelCatalog';
 import {
   DEFAULT_STORE_SETTINGS,
+  DEFAULT_TRADE_IN_SETTINGS,
   INITIAL_CAR_FITMENTS,
   INITIAL_GALLERY,
   INITIAL_WHEELS,
@@ -22,9 +23,11 @@ import {
 import {
   DATA_UPDATED_EVENT,
   STORE_SETTINGS_EVENT,
+  TRADE_IN_SETTINGS_EVENT,
   fetchCarFitments,
   fetchGallery,
   fetchStoreSettings,
+  fetchTradeInSettings,
   fetchWheels,
 } from '@/lib/dataService';
 import type {
@@ -33,11 +36,15 @@ import type {
   FitmentRecommendation,
   GalleryItem,
   StoreSettings,
+  TradeInSettings,
   Wheel,
 } from '@/types';
 
 export function StorefrontApp() {
   const [store, setStore] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [tradeInSettings, setTradeInSettings] = useState<TradeInSettings>(
+    DEFAULT_TRADE_IN_SETTINGS
+  );
   const [carFitments, setCarFitments] = useState<CarFitment[]>(INITIAL_CAR_FITMENTS);
   const [wheels, setWheels] = useState<Wheel[]>(INITIAL_WHEELS);
   const [gallery, setGallery] = useState<GalleryItem[]>(INITIAL_GALLERY);
@@ -47,6 +54,8 @@ export function StorefrontApp() {
   const [tradeInEstimate, setTradeInEstimate] = useState<string>('');
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [selectedWheel, setSelectedWheel] = useState<Wheel | null>(null);
+  const [overrideBookingCar, setOverrideBookingCar] = useState<string>('');
+  const [overrideBookingWheel, setOverrideBookingWheel] = useState<string>('');
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const showToast = useCallback(
@@ -57,13 +66,16 @@ export function StorefrontApp() {
   );
 
   const loadAllData = useCallback(async () => {
-    const [settingsData, fitmentData, wheelsData, galleryData] = await Promise.all([
-      fetchStoreSettings(),
-      fetchCarFitments(),
-      fetchWheels(),
-      fetchGallery(),
-    ]);
+    const [settingsData, tradeInData, fitmentData, wheelsData, galleryData] =
+      await Promise.all([
+        fetchStoreSettings(),
+        fetchTradeInSettings(),
+        fetchCarFitments(),
+        fetchWheels(),
+        fetchGallery(),
+      ]);
     setStore(settingsData);
+    setTradeInSettings(tradeInData);
     setCarFitments(fitmentData);
     setWheels(wheelsData);
     setGallery(galleryData);
@@ -81,6 +93,15 @@ export function StorefrontApp() {
       }
     };
 
+    const handleTradeInUpdated = (e: Event) => {
+      const custom = e as CustomEvent<TradeInSettings>;
+      if (custom.detail) {
+        setTradeInSettings(custom.detail);
+      } else {
+        fetchTradeInSettings().then(setTradeInSettings);
+      }
+    };
+
     const handleDataUpdated = () => {
       loadAllData();
     };
@@ -90,11 +111,13 @@ export function StorefrontApp() {
     };
 
     window.addEventListener(STORE_SETTINGS_EVENT, handleSettingsUpdated);
+    window.addEventListener(TRADE_IN_SETTINGS_EVENT, handleTradeInUpdated);
     window.addEventListener(DATA_UPDATED_EVENT, handleDataUpdated);
     window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener(STORE_SETTINGS_EVENT, handleSettingsUpdated);
+      window.removeEventListener(TRADE_IN_SETTINGS_EVENT, handleTradeInUpdated);
       window.removeEventListener(DATA_UPDATED_EVENT, handleDataUpdated);
       window.removeEventListener('storage', handleStorage);
     };
@@ -113,8 +136,20 @@ export function StorefrontApp() {
 
   const handleOpenBookingModal = useCallback((wheel?: Wheel) => {
     setSelectedWheel(wheel ?? null);
+    setOverrideBookingCar('');
+    setOverrideBookingWheel('');
     setBookingModalOpen(true);
   }, []);
+
+  const handleBookFromGallery = useCallback(
+    (carModel: string, wheelName: string) => {
+      setSelectedWheel(null);
+      setOverrideBookingCar(carModel);
+      setOverrideBookingWheel(wheelName);
+      setBookingModalOpen(true);
+    },
+    []
+  );
 
   const handleBookingSuccess = useCallback(
     (booking: Booking) => {
@@ -163,9 +198,13 @@ export function StorefrontApp() {
           onBookWheel={(wheel) => handleOpenBookingModal(wheel)}
         />
 
-        <CustomerGallery items={gallery} />
+        <CustomerGallery
+          items={gallery}
+          onBookFromGallery={handleBookFromGallery}
+        />
 
         <TradeInCalculator
+          settings={tradeInSettings}
           appliedEstimate={tradeInEstimate}
           onApplyEstimate={(estimateText) => {
             setTradeInEstimate(estimateText);
@@ -266,7 +305,8 @@ export function StorefrontApp() {
         wheels={wheels}
         carFitments={carFitments}
         selectedWheel={selectedWheel}
-        defaultCarModel={selectedCarLabel}
+        defaultWheelName={overrideBookingWheel}
+        defaultCarModel={overrideBookingCar || selectedCarLabel}
         tradeInNote={tradeInEstimate}
         onBookingCreated={handleBookingSuccess}
       />

@@ -3,8 +3,38 @@ import type {
   CarFitment,
   GalleryItem,
   StoreSettings,
+  TradeInSettings,
   Wheel,
 } from '@/types';
+
+export const DEFAULT_TRADE_IN_SETTINGS: TradeInSettings = {
+  id: 1,
+  base_prices: {
+    oem_steel: 700000,
+    oem_alloy: 1850000,
+    aftermarket: 2300000,
+  },
+  ring_bonuses: {
+    R14: 0,
+    R15: 380000,
+    R16: 760000,
+    R17: 1140000,
+    R18: 1520000,
+    R19: 1900000,
+    R20: 2280000,
+  },
+  wheel_condition_multipliers: {
+    mulus: 100,
+    lecet: 82,
+    peang: 58,
+  },
+  tire_condition_bonuses: {
+    tipis: 50000,
+    sedang: 350000,
+    tebal: 750000,
+  },
+  range_spread: 12,
+};
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   id: 1,

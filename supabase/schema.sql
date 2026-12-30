@@ -72,6 +72,17 @@ create table if not exists public.bookings (
   created_at timestamptz not null default now()
 );
 
+-- 6. trade_in_settings (single row)
+create table if not exists public.trade_in_settings (
+  id integer primary key default 1 check (id = 1),
+  base_prices jsonb not null default '{"oem_steel": 700000, "oem_alloy": 1850000, "aftermarket": 2300000}'::jsonb,
+  ring_bonuses jsonb not null default '{"R14": 0, "R15": 380000, "R16": 760000, "R17": 1140000, "R18": 1520000, "R19": 1900000, "R20": 2280000}'::jsonb,
+  wheel_condition_multipliers jsonb not null default '{"mulus": 100, "lecet": 82, "peang": 58}'::jsonb,
+  tire_condition_bonuses jsonb not null default '{"tipis": 50000, "sedang": 350000, "tebal": 750000}'::jsonb,
+  range_spread numeric not null default 12 check (range_spread >= 0 and range_spread <= 50),
+  updated_at timestamptz not null default now()
+);
+
 -- Index untuk performa query katalog dan booking
 create index if not exists idx_wheels_ring on public.wheels (ring);
 create index if not exists idx_wheels_status on public.wheels (status);
@@ -90,6 +101,7 @@ alter table public.car_fitments enable row level security;
 alter table public.wheels enable row level security;
 alter table public.gallery_items enable row level security;
 alter table public.bookings enable row level security;
+alter table public.trade_in_settings enable row level security;
 
 -- store_settings
 drop policy if exists "Public read store_settings" on public.store_settings;
@@ -124,6 +136,12 @@ drop policy if exists "Demo update bookings" on public.bookings;
 create policy "Demo update bookings" on public.bookings for update using (true) with check (true);
 drop policy if exists "Demo delete bookings" on public.bookings;
 create policy "Demo delete bookings" on public.bookings for delete using (true);
+
+-- trade_in_settings
+drop policy if exists "Public read trade_in_settings" on public.trade_in_settings;
+create policy "Public read trade_in_settings" on public.trade_in_settings for select using (true);
+drop policy if exists "Demo write trade_in_settings" on public.trade_in_settings;
+create policy "Demo write trade_in_settings" on public.trade_in_settings for all using (true) with check (true);
 
 -- ============================================================
 -- Supabase Storage Bucket: images (untuk upload foto velg & galeri)

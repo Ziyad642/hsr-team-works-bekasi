@@ -1,9 +1,12 @@
+import { DEFAULT_TRADE_IN_SETTINGS } from '@/data/mockData';
 import type {
   Booking,
   CarFitment,
   FitmentRecommendation,
   ModStyle,
+  RingBonusKey,
   StoreSettings,
+  TradeInSettings,
 } from '@/types';
 
 export function formatRupiah(amount: number): string {
@@ -136,7 +139,7 @@ export function buildFitmentRecommendation(
 }
 
 export type OldWheelType = 'oem_steel' | 'oem_alloy' | 'aftermarket';
-export type WheelCondition = 'mulus' | 'baret' | 'penyok';
+export type WheelCondition = 'mulus' | 'lecet' | 'peang';
 export type TireCondition = 'tebal' | 'sedang' | 'tipis';
 
 export interface TradeInInput {
@@ -152,33 +155,28 @@ export interface TradeInResult {
   summaryText: string;
 }
 
-export function calculateTradeIn(input: TradeInInput): TradeInResult {
-  const baseByType: Record<OldWheelType, number> = {
-    oem_steel: 700000,
-    oem_alloy: 1850000,
-    aftermarket: 2300000,
-  };
+export function calculateTradeIn(
+  input: TradeInInput,
+  settings: TradeInSettings = DEFAULT_TRADE_IN_SETTINGS
+): TradeInResult {
+  const basePrice =
+    Number(settings.base_prices[input.wheelType]) || 0;
 
-  const ringBonus = Math.max(0, input.ring - 14) * 380000;
+  const ringKey = `R${input.ring}` as RingBonusKey;
+  const ringBonus = Number(settings.ring_bonuses[ringKey]) || 0;
 
-  const wheelMultiplier: Record<WheelCondition, number> = {
-    mulus: 1.0,
-    baret: 0.82,
-    penyok: 0.58,
-  };
+  const wheelMultiplierPct =
+    Number(settings.wheel_condition_multipliers[input.wheelCondition]) || 100;
+  const wheelMultiplier = wheelMultiplierPct / 100;
 
-  const tireBonus: Record<TireCondition, number> = {
-    tebal: 750000,
-    sedang: 350000,
-    tipis: 50000,
-  };
+  const tireBonus =
+    Number(settings.tire_condition_bonuses[input.tireCondition]) || 0;
 
-  const raw =
-    (baseByType[input.wheelType] + ringBonus) * wheelMultiplier[input.wheelCondition] +
-    tireBonus[input.tireCondition];
+  const raw = Math.max(0, (basePrice + ringBonus) * wheelMultiplier + tireBonus);
 
-  const min = Math.round((raw * 0.88) / 50000) * 50000;
-  const max = Math.round((raw * 1.12) / 50000) * 50000;
+  const spreadRatio = Math.max(0, Math.min(50, Number(settings.range_spread) || 0)) / 100;
+  const min = Math.max(0, Math.round((raw * (1 - spreadRatio)) / 50000) * 50000);
+  const max = Math.max(min, Math.round((raw * (1 + spreadRatio)) / 50000) * 50000);
 
   const typeLabel: Record<OldWheelType, string> = {
     oem_steel: 'OEM Kaleng',

@@ -2,6 +2,7 @@
 
 import {
   DEFAULT_STORE_SETTINGS,
+  DEFAULT_TRADE_IN_SETTINGS,
   INITIAL_CAR_FITMENTS,
   INITIAL_GALLERY,
   INITIAL_WHEELS,
@@ -14,11 +15,13 @@ import type {
   CarFitment,
   GalleryItem,
   StoreSettings,
+  TradeInSettings,
   Wheel,
 } from '@/types';
 
 const STORAGE_KEYS = {
   settings: 'hsr_twb_store_settings_v1',
+  tradeInSettings: 'hsr_twb_trade_in_settings_v1',
   fitments: 'hsr_twb_car_fitments_v1',
   wheels: 'hsr_twb_wheels_v1',
   gallery: 'hsr_twb_gallery_v1',
@@ -26,6 +29,7 @@ const STORAGE_KEYS = {
 };
 
 export const STORE_SETTINGS_EVENT = 'hsr-twb-settings-updated';
+export const TRADE_IN_SETTINGS_EVENT = 'hsr-twb-trade-in-settings-updated';
 export const DATA_UPDATED_EVENT = 'hsr-twb-data-updated';
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -230,6 +234,116 @@ export async function saveStoreSettings(
   }
 
   writeStorage(STORAGE_KEYS.settings, payload, STORE_SETTINGS_EVENT);
+  return payload;
+}
+
+// ============================================================
+// TRADE-IN SETTINGS
+// ============================================================
+
+function normalizeTradeInSettings(
+  raw: Partial<TradeInSettings> | null | undefined
+): TradeInSettings {
+  return {
+    id: 1,
+    base_prices: {
+      oem_steel:
+        Number(raw?.base_prices?.oem_steel ?? DEFAULT_TRADE_IN_SETTINGS.base_prices.oem_steel),
+      oem_alloy:
+        Number(raw?.base_prices?.oem_alloy ?? DEFAULT_TRADE_IN_SETTINGS.base_prices.oem_alloy),
+      aftermarket:
+        Number(
+          raw?.base_prices?.aftermarket ?? DEFAULT_TRADE_IN_SETTINGS.base_prices.aftermarket
+        ),
+    },
+    ring_bonuses: {
+      R14: Number(raw?.ring_bonuses?.R14 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R14),
+      R15: Number(raw?.ring_bonuses?.R15 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R15),
+      R16: Number(raw?.ring_bonuses?.R16 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R16),
+      R17: Number(raw?.ring_bonuses?.R17 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R17),
+      R18: Number(raw?.ring_bonuses?.R18 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R18),
+      R19: Number(raw?.ring_bonuses?.R19 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R19),
+      R20: Number(raw?.ring_bonuses?.R20 ?? DEFAULT_TRADE_IN_SETTINGS.ring_bonuses.R20),
+    },
+    wheel_condition_multipliers: {
+      mulus: Number(
+        raw?.wheel_condition_multipliers?.mulus ??
+          DEFAULT_TRADE_IN_SETTINGS.wheel_condition_multipliers.mulus
+      ),
+      lecet: Number(
+        raw?.wheel_condition_multipliers?.lecet ??
+          DEFAULT_TRADE_IN_SETTINGS.wheel_condition_multipliers.lecet
+      ),
+      peang: Number(
+        raw?.wheel_condition_multipliers?.peang ??
+          DEFAULT_TRADE_IN_SETTINGS.wheel_condition_multipliers.peang
+      ),
+    },
+    tire_condition_bonuses: {
+      tipis: Number(
+        raw?.tire_condition_bonuses?.tipis ??
+          DEFAULT_TRADE_IN_SETTINGS.tire_condition_bonuses.tipis
+      ),
+      sedang: Number(
+        raw?.tire_condition_bonuses?.sedang ??
+          DEFAULT_TRADE_IN_SETTINGS.tire_condition_bonuses.sedang
+      ),
+      tebal: Number(
+        raw?.tire_condition_bonuses?.tebal ??
+          DEFAULT_TRADE_IN_SETTINGS.tire_condition_bonuses.tebal
+      ),
+    },
+    range_spread: Number(raw?.range_spread ?? DEFAULT_TRADE_IN_SETTINGS.range_spread),
+    updated_at: raw?.updated_at,
+  };
+}
+
+export async function fetchTradeInSettings(): Promise<TradeInSettings> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('trade_in_settings')
+      .select('*')
+      .eq('id', 1)
+      .single();
+    if (!error && data) {
+      return normalizeTradeInSettings(data as Partial<TradeInSettings>);
+    }
+  }
+  const stored = readStorage<TradeInSettings>(
+    STORAGE_KEYS.tradeInSettings,
+    DEFAULT_TRADE_IN_SETTINGS
+  );
+  return normalizeTradeInSettings(stored);
+}
+
+export async function saveTradeInSettings(
+  settings: Omit<TradeInSettings, 'id' | 'updated_at'>
+): Promise<TradeInSettings> {
+  const payload: TradeInSettings = normalizeTradeInSettings({
+    id: 1,
+    ...settings,
+    updated_at: new Date().toISOString(),
+  });
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('trade_in_settings')
+      .upsert(payload, { onConflict: 'id' })
+      .select()
+      .single();
+    if (!error && data) {
+      const saved = normalizeTradeInSettings(data as Partial<TradeInSettings>);
+      writeStorage(STORAGE_KEYS.tradeInSettings, saved, TRADE_IN_SETTINGS_EVENT);
+      return saved;
+    }
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  writeStorage(STORAGE_KEYS.tradeInSettings, payload, TRADE_IN_SETTINGS_EVENT);
   return payload;
 }
 
