@@ -13,7 +13,7 @@ interface WheelCatalogProps {
   onBookWheel: (wheel: Wheel) => void;
 }
 
-const RING_FILTERS = ['Semua', 15, 16, 17, 18, 20] as const;
+const RING_FILTERS = ['Semua', 14, 15, 16, 17, 18, 19, 20] as const;
 
 export function WheelCatalog({
   wheels,

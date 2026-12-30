@@ -600,7 +600,7 @@ export function AdminDashboard() {
     if (rings.length === 0) {
       showToast(
         'error',
-        'Masukkan minimal satu ukuran ring valid (contoh: R15, R16).'
+        'Masukkan minimal satu ukuran ring valid (contoh: R14, R15, R16).'
       );
       return;
     }
@@ -2534,7 +2534,7 @@ export function AdminDashboard() {
                     }
                     className="hsr-select"
                   >
-                    {[15, 16, 17, 18, 19, 20].map((r) => (
+                    {[14, 15, 16, 17, 18, 19, 20].map((r) => (
                       <option key={r} value={r}>
                         R{r}
                       </option>
@@ -2784,7 +2784,7 @@ export function AdminDashboard() {
                         recommended_rings_text: e.target.value,
                       }))
                     }
-                    placeholder="Contoh: R15, R16"
+                    placeholder="Contoh: R14, R15, R16"
                     className="hsr-input"
                   />
                 </div>
