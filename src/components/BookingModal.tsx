@@ -8,7 +8,7 @@ import type { Booking, CarFitment, StoreSettings, Wheel } from '@/types';
 interface BookingModalProps {
   open: boolean;
   onClose: () => void;
-  store: StoreSettings;
+  store: StoreSettings | null;
   wheels: Wheel[];
   carFitments: CarFitment[];
   selectedWheel: Wheel | null;
@@ -64,7 +64,7 @@ export function BookingModal({
         <div className="shrink-0 flex items-start justify-between gap-3 px-5 py-4 border-b border-gray-200 bg-hsr-surface">
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-wider text-hsr-red">
-              {store.store_name}
+              {store?.store_name || 'HSR Team Works Bekasi'}
             </p>
             <h2 className="text-lg sm:text-xl font-extrabold text-hsr-dark truncate">
               Booking Free Fitting

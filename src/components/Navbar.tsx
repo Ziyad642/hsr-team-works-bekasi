@@ -7,7 +7,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import type { StoreSettings } from '@/types';
 
 interface NavbarProps {
-  store: StoreSettings;
+  store: StoreSettings | null;
   onOpenBooking: () => void;
 }
 
@@ -21,6 +21,7 @@ const NAV_LINKS = [
 
 export function Navbar({ store, onOpenBooking }: NavbarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const storeName = store?.store_name || 'HSR';
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -35,8 +36,8 @@ export function Navbar({ store, onOpenBooking }: NavbarProps) {
     <>
       <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-gray-200/80">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="min-w-0 flex items-center" aria-label={store.store_name}>
-            <BrandLogo storeName={store.store_name} />
+          <Link href="/" className="min-w-0 flex items-center" aria-label={storeName}>
+            <BrandLogo storeName={storeName} />
           </Link>
 
           {/* Desktop Navigation */}
@@ -105,7 +106,7 @@ export function Navbar({ store, onOpenBooking }: NavbarProps) {
           />
           <aside className="absolute right-0 top-0 bottom-0 w-[85%] max-w-xs bg-white shadow-2xl flex flex-col">
             <div className="flex items-center justify-between px-4 h-16 border-b border-gray-200">
-              <BrandLogo storeName={store.store_name} compact />
+              <BrandLogo storeName={storeName} compact />
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
@@ -151,9 +152,13 @@ export function Navbar({ store, onOpenBooking }: NavbarProps) {
               >
                 Booking Free Fitting
               </button>
-              <p className="text-xs text-center text-gray-500">
-                {store.display_phone} • {store.opening_hours_weekday}
-              </p>
+              {(store?.display_phone || store?.opening_hours_weekday) && (
+                <p className="text-xs text-center text-gray-500">
+                  {[store.display_phone, store.opening_hours_weekday]
+                    .filter(Boolean)
+                    .join(' • ')}
+                </p>
+              )}
             </div>
           </aside>
         </div>

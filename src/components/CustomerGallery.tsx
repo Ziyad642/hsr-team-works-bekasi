@@ -171,29 +171,42 @@ export function CustomerGallery({
         </div>
 
         {/* Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 mb-6">
-          {carFilters.map((car) => {
-            const active = selectedCar === car;
-            return (
-              <button
-                key={car}
-                type="button"
-                onClick={() => {
-                  setSelectedCar(car);
-                  setLightboxIndex(null);
-                }}
-                className={`shrink-0 min-h-[42px] px-4 rounded-full text-xs sm:text-sm font-bold border transition-all ${
-                  active
-                    ? 'bg-hsr-red border-hsr-red text-white shadow-sm'
-                    : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                {car}
-              </button>
-            );
-          })}
-        </div>
+        {items.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 mb-6">
+            {carFilters.map((car) => {
+              const active = selectedCar === car;
+              return (
+                <button
+                  key={car}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCar(car);
+                    setLightboxIndex(null);
+                  }}
+                  className={`shrink-0 min-h-[42px] px-4 rounded-full text-xs sm:text-sm font-bold border transition-all ${
+                    active
+                      ? 'bg-hsr-red border-hsr-red text-white shadow-sm'
+                      : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {car}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
+        {items.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center">
+            <p className="text-base font-bold text-gray-800">
+              Belum ada foto galeri mobil pelanggan
+            </p>
+            <p className="text-sm text-gray-500 mt-1">
+              Foto hasil pemasangan dapat ditambahkan melalui tab Galeri Mobil di
+              dashboard admin.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           {filtered.map((item, idx) => (
             <article
@@ -234,6 +247,7 @@ export function CustomerGallery({
             </article>
           ))}
         </div>
+        )}
       </div>
 
       {/* Responsive Fullscreen Lightbox */}

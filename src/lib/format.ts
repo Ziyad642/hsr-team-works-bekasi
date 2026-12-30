@@ -1,4 +1,3 @@
-import { DEFAULT_TRADE_IN_SETTINGS } from '@/data/mockData';
 import type {
   Booking,
   CarFitment,
@@ -18,8 +17,17 @@ export function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
+export function getLocalTodayDateString(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function normalizeWaNumber(phone: string): string {
   const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
   if (digits.startsWith('62')) return digits;
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
   return `62${digits}`;
@@ -32,10 +40,11 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
 
 export function buildBookingWaMessage(
   booking: Booking,
-  store: StoreSettings
+  store: StoreSettings | null
 ): string {
+  const storeName = store?.store_name || 'Toko Velg';
   const lines = [
-    `Halo *${store.store_name}*, saya mau konfirmasi jadwal *Free Fitting* velg:`,
+    `Halo *${storeName}*, saya mau konfirmasi jadwal *Free Fitting* velg:`,
     '',
     `Kode Booking: *${booking.booking_code}*`,
     `Nama: ${booking.customer_name}`,
@@ -55,16 +64,24 @@ export function buildBookingWaMessage(
 
 export function buildAdminFollowUpWaMessage(
   booking: Booking,
-  store: StoreSettings
+  store: StoreSettings | null
 ): string {
-  return [
-    `Halo Kak *${booking.customer_name}*, ini dari *${store.store_name}*.`,
+  const storeName = store?.store_name || 'HSR Team Works';
+  const lines = [
+    `Halo Kak *${booking.customer_name}*, ini dari *${storeName}*.`,
     `Menindaklanjuti booking fitting kode *${booking.booking_code}* untuk mobil *${booking.car_model}* (${booking.wheel_name}) pada *${booking.visit_date}* jam *${booking.visit_time} WIB*.`,
     '',
     `Status saat ini: *${booking.status}*.`,
-    `Lokasi kami: ${store.address}`,
-    'Jika ada pertanyaan atau penyesuaian jam datang, silakan balas pesan ini ya Kak.',
-  ].join('\n');
+  ];
+
+  if (store?.address) {
+    lines.push(`Lokasi kami: ${store.address}`);
+  }
+
+  lines.push(
+    'Jika ada pertanyaan atau penyesuaian jam datang, silakan balas pesan ini ya Kak.'
+  );
+  return lines.join('\n');
 }
 
 export function generateBookingCode(): string {
@@ -91,23 +108,28 @@ export function buildFitmentRecommendation(
   car: CarFitment,
   style: ModStyle
 ): FitmentRecommendation {
-  const minRing = Math.min(...car.recommended_rings);
-  const maxRing = Math.max(...car.recommended_rings);
-  const isOffroad = car.id === 'suzuki-jimny';
+  const minRing =
+    car.recommended_rings.length > 0 ? Math.min(...car.recommended_rings) : 15;
+  const maxRing =
+    car.recommended_rings.length > 0 ? Math.max(...car.recommended_rings) : 18;
+  const isOffroad = car.id.toLowerCase().includes('jimny') || car.model.toLowerCase().includes('jimny');
 
   if (style === 'Meaty') {
     return {
       car,
       style,
       pcd: car.pcd,
-      recommendedRings: [minRing, ...(car.recommended_rings.includes(minRing + 1) ? [minRing + 1] : [])],
+      recommendedRings: [
+        minRing,
+        ...(car.recommended_rings.includes(minRing + 1) ? [minRing + 1] : []),
+      ],
       widthRange: isOffroad ? '7.5 – 8.0 JJ' : '7.0 – 8.0 JJ',
       offsetRange: isOffroad ? 'ET -5 s/d ET 0' : 'ET 35 – ET 40',
       tireRecommendation: isOffroad
         ? '215/75 R15 AT atau 215/70 R16 AT'
         : car.recommended_tire.split('|')[0].trim(),
       advice:
-        'Profil ban lebih tebal memberi tampilan padat berisi, bantingan tetap empuk dan tahan lubang harian Bekasi.',
+        'Profil ban lebih tebal memberi tampilan padat berisi, bantingan tetap empuk dan tahan lubang harian.',
     };
   }
 
@@ -157,10 +179,9 @@ export interface TradeInResult {
 
 export function calculateTradeIn(
   input: TradeInInput,
-  settings: TradeInSettings = DEFAULT_TRADE_IN_SETTINGS
+  settings: TradeInSettings
 ): TradeInResult {
-  const basePrice =
-    Number(settings.base_prices[input.wheelType]) || 0;
+  const basePrice = Number(settings.base_prices[input.wheelType]) || 0;
 
   const ringKey = `R${input.ring}` as RingBonusKey;
   const ringBonus = Number(settings.ring_bonuses[ringKey]) || 0;
@@ -174,9 +195,13 @@ export function calculateTradeIn(
 
   const raw = Math.max(0, (basePrice + ringBonus) * wheelMultiplier + tireBonus);
 
-  const spreadRatio = Math.max(0, Math.min(50, Number(settings.range_spread) || 0)) / 100;
+  const spreadRatio =
+    Math.max(0, Math.min(50, Number(settings.range_spread) || 0)) / 100;
   const min = Math.max(0, Math.round((raw * (1 - spreadRatio)) / 50000) * 50000);
-  const max = Math.max(min, Math.round((raw * (1 + spreadRatio)) / 50000) * 50000);
+  const max = Math.max(
+    min,
+    Math.round((raw * (1 + spreadRatio)) / 50000) * 50000
+  );
 
   const typeLabel: Record<OldWheelType, string> = {
     oem_steel: 'OEM Kaleng',
@@ -197,7 +222,10 @@ export function wheelMatchesPcd(wheelPcd: string, targetPcd: string): boolean {
     .some((part) => part === cleanTarget);
 }
 
-export function splitBrandTitle(storeName: string): { lead: string; accent: string } {
+export function splitBrandTitle(storeName: string): {
+  lead: string;
+  accent: string;
+} {
   const parts = storeName.trim().split(/\s+/);
   if (parts.length <= 1) return { lead: storeName, accent: '' };
   return {

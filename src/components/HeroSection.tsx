@@ -12,8 +12,9 @@ import {
 import type { StoreSettings } from '@/types';
 
 interface HeroSectionProps {
-  store: StoreSettings;
+  store: StoreSettings | null;
   readyCount: number;
+  loading?: boolean;
   onOpenBooking: () => void;
 }
 
@@ -26,9 +27,13 @@ const HIGHLIGHTS = [
 export function HeroSection({
   store,
   readyCount,
+  loading = false,
   onOpenBooking,
 }: HeroSectionProps) {
   const [heroImgOk, setHeroImgOk] = useState(true);
+  const storeName = store?.store_name || 'HSR Team Works Bekasi';
+  const tagline =
+    store?.tagline || 'Smart Fitment Catalog & Booking Free Fitting';
 
   return (
     <section className="relative bg-hsr-dark text-white overflow-hidden">
@@ -52,16 +57,28 @@ export function HeroSection({
           {/* Left Copy */}
           <div className="lg:col-span-7 space-y-5 sm:space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-gray-100">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>{readyCount} Model Ready Stock di Toko Bekasi</span>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  loading
+                    ? 'bg-amber-400 animate-pulse'
+                    : readyCount > 0
+                    ? 'bg-emerald-400 animate-pulse'
+                    : 'bg-gray-400'
+                }`}
+              />
+              <span>
+                {loading
+                  ? 'Memuat jumlah stok ready...'
+                  : `${readyCount} Model Ready Stock`}
+              </span>
             </div>
 
             <div className="space-y-3">
               <p className="text-xs sm:text-sm font-bold uppercase tracking-[0.18em] text-hsr-red">
-                {store.store_name}
+                {storeName}
               </p>
               <h1 className="font-display font-extrabold uppercase tracking-tight leading-[1.08] text-2xl sm:text-4xl lg:text-5xl text-white">
-                {store.tagline}
+                {tagline}
               </h1>
               <p className="text-sm sm:text-base lg:text-lg text-gray-300 max-w-2xl leading-relaxed">
                 Cek kecocokan PCD, ring, dan offset mobil Anda secara instan sebelum
@@ -101,10 +118,12 @@ export function HeroSection({
               </button>
             </div>
 
-            <div className="flex items-start gap-2 text-xs sm:text-sm text-gray-400 pt-1">
-              <MapPin className="h-4 w-4 text-hsr-red shrink-0 mt-0.5" />
-              <span className="leading-snug">{store.address}</span>
-            </div>
+            {store?.address && (
+              <div className="flex items-start gap-2 text-xs sm:text-sm text-gray-400 pt-1">
+                <MapPin className="h-4 w-4 text-hsr-red shrink-0 mt-0.5" />
+                <span className="leading-snug">{store.address}</span>
+              </div>
+            )}
           </div>
 
           {/* Right Visual */}
@@ -114,7 +133,7 @@ export function HeroSection({
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src="/images/hero-wheel.jpg"
-                  alt={`Koleksi velg sporty ${store.store_name}`}
+                  alt={`Koleksi velg sporty ${storeName}`}
                   className="h-full w-full object-cover"
                   onError={() => setHeroImgOk(false)}
                 />
@@ -140,7 +159,7 @@ export function HeroSection({
                     Jadwal Operasional
                   </p>
                   <p className="text-xs sm:text-sm font-semibold text-white truncate">
-                    {store.opening_hours_weekday}
+                    {store?.opening_hours_weekday || 'Cek jam buka di footer'}
                   </p>
                 </div>
                 <div className="text-right shrink-0">

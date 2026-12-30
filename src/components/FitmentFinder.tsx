@@ -33,7 +33,7 @@ export function FitmentFinder({
   onResetRecommendation,
 }: FitmentFinderProps) {
   const [selectedCarId, setSelectedCarId] = useState<string>(
-    carFitments[0]?.id ?? 'mitsubishi-xpander'
+    carFitments[0]?.id ?? ''
   );
   const [selectedStyle, setSelectedStyle] = useState<ModStyle>('Daily/Harian');
 
@@ -101,13 +101,18 @@ export function FitmentFinder({
                   id="car-select"
                   value={selectedCarId}
                   onChange={(e) => setSelectedCarId(e.target.value)}
-                  className="hsr-select"
+                  disabled={carFitments.length === 0}
+                  className="hsr-select disabled:bg-gray-100 disabled:text-gray-500"
                 >
-                  {carFitments.map((car) => (
-                    <option key={car.id} value={car.id}>
-                      {car.brand} {car.model} (PCD {car.pcd})
-                    </option>
-                  ))}
+                  {carFitments.length === 0 ? (
+                    <option value="">Belum ada data mobil di database</option>
+                  ) : (
+                    carFitments.map((car) => (
+                      <option key={car.id} value={car.id}>
+                        {car.brand} {car.model} (PCD {car.pcd})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -142,7 +147,11 @@ export function FitmentFinder({
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <button type="submit" className="hsr-btn-primary flex-1">
+              <button
+                type="submit"
+                disabled={carFitments.length === 0}
+                className="hsr-btn-primary flex-1 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
                 <Search className="h-4 w-4" />
                 Cari Velg Cocok
               </button>

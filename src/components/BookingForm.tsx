@@ -13,11 +13,12 @@ import {
   buildBookingWaMessage,
   buildWhatsAppUrl,
   generateBookingCode,
+  getLocalTodayDateString,
 } from '@/lib/format';
 import type { Booking, CarFitment, StoreSettings, Wheel } from '@/types';
 
 interface BookingFormProps {
-  store: StoreSettings;
+  store: StoreSettings | null;
   wheels: Wheel[];
   carFitments: CarFitment[];
   defaultWheelName?: string;
@@ -37,10 +38,6 @@ const TIME_SLOTS = [
   '16:00',
   '17:00',
 ];
-
-function getTodayDateString(): string {
-  return new Date().toISOString().split('T')[0];
-}
 
 export function BookingForm({
   store,
@@ -64,7 +61,7 @@ export function BookingForm({
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
 
   useEffect(() => {
-    setVisitDate(getTodayDateString());
+    setVisitDate(getLocalTodayDateString());
   }, []);
 
   useEffect(() => {
@@ -96,7 +93,7 @@ export function BookingForm({
         phone: phone.trim(),
         car_model: carModel.trim(),
         wheel_name: wheelName.trim(),
-        visit_date: visitDate || getTodayDateString(),
+        visit_date: visitDate || getLocalTodayDateString(),
         visit_time: visitTime,
         trade_in_estimate: notes.trim(),
         status: 'Menunggu',
@@ -115,10 +112,12 @@ export function BookingForm({
   };
 
   if (createdBooking) {
-    const waUrl = buildWhatsAppUrl(
-      store.whatsapp_number,
-      buildBookingWaMessage(createdBooking, store)
-    );
+    const waUrl = store?.whatsapp_number
+      ? buildWhatsAppUrl(
+          store.whatsapp_number,
+          buildBookingWaMessage(createdBooking, store)
+        )
+      : '';
 
     return (
       <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 sm:p-6 text-center space-y-4">
@@ -142,15 +141,21 @@ export function BookingForm({
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base transition shadow-sm"
-          >
-            <MessageCircle className="h-5 w-5" />
-            Kirim Konfirmasi ke WhatsApp
-          </a>
+          {waUrl ? (
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base transition shadow-sm"
+            >
+              <MessageCircle className="h-5 w-5" />
+              Kirim Konfirmasi ke WhatsApp
+            </a>
+          ) : (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
+              Nomor WhatsApp toko belum diatur di Pengaturan Toko admin.
+            </p>
+          )}
           <button
             type="button"
             onClick={() => {
