@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Car,
   CheckCircle2,
@@ -36,6 +36,17 @@ export function FitmentFinder({
     carFitments[0]?.id ?? 'mitsubishi-xpander'
   );
   const [selectedStyle, setSelectedStyle] = useState<ModStyle>('Daily/Harian');
+
+  useEffect(() => {
+    if (carFitments.length === 0) {
+      setSelectedCarId('');
+      return;
+    }
+    const exists = carFitments.some((item) => item.id === selectedCarId);
+    if (!exists) {
+      setSelectedCarId(carFitments[0].id);
+    }
+  }, [carFitments, selectedCarId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

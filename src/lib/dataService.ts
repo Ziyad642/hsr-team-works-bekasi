@@ -251,6 +251,124 @@ export async function fetchCarFitments(): Promise<CarFitment[]> {
   return readStorage<CarFitment[]>(STORAGE_KEYS.fitments, INITIAL_CAR_FITMENTS);
 }
 
+function makeFitmentId(brand: string, model: string): string {
+  const slug = `${brand} ${model}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return slug || `car-${Date.now()}`;
+}
+
+function notifyDataChanged(key: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(DATA_UPDATED_EVENT, { detail: { key } }));
+}
+
+export async function createCarFitment(
+  input: Omit<CarFitment, 'id'> & { id?: string }
+): Promise<CarFitment> {
+  const baseId = input.id?.trim() || makeFitmentId(input.brand, input.model);
+  const payload: CarFitment = {
+    id: baseId,
+    brand: input.brand.trim(),
+    model: input.model.trim(),
+    pcd: input.pcd.trim(),
+    recommended_rings: input.recommended_rings,
+    recommended_tire: input.recommended_tire.trim(),
+    notes: input.notes.trim(),
+  };
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const uniqueId = `${baseId}-${Date.now().toString(36).slice(-4)}`;
+    const insertPayload: CarFitment = { ...payload };
+    const { data, error } = await supabase
+      .from('car_fitments')
+      .insert(insertPayload)
+      .select()
+      .single();
+
+    if (!error && data) {
+      notifyDataChanged(STORAGE_KEYS.fitments);
+      return data as CarFitment;
+    }
+
+    // Handle duplicate slug cleanly
+    if (error && error.code === '23505') {
+      const retry = await supabase
+        .from('car_fitments')
+        .insert({ ...insertPayload, id: uniqueId })
+        .select()
+        .single();
+      if (!retry.error && retry.data) {
+        notifyDataChanged(STORAGE_KEYS.fitments);
+        return retry.data as CarFitment;
+      }
+      if (retry.error) throw new Error(retry.error.message);
+    }
+
+    if (error) throw new Error(error.message);
+  }
+
+  const list = readStorage<CarFitment[]>(STORAGE_KEYS.fitments, INITIAL_CAR_FITMENTS);
+  const exists = list.some((item) => item.id === payload.id);
+  const finalItem: CarFitment = exists
+    ? { ...payload, id: `${payload.id}-${Date.now().toString(36).slice(-4)}` }
+    : payload;
+  writeStorage(STORAGE_KEYS.fitments, [...list, finalItem]);
+  return finalItem;
+}
+
+export async function updateCarFitment(
+  id: string,
+  patch: Partial<Omit<CarFitment, 'id'>>
+): Promise<CarFitment> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('car_fitments')
+      .update(patch)
+      .eq('id', id)
+      .select()
+      .single();
+    if (!error && data) {
+      notifyDataChanged(STORAGE_KEYS.fitments);
+      return data as CarFitment;
+    }
+    if (error) throw new Error(error.message);
+  }
+
+  const list = readStorage<CarFitment[]>(STORAGE_KEYS.fitments, INITIAL_CAR_FITMENTS);
+  let updated: CarFitment | null = null;
+  const next = list.map((item) => {
+    if (item.id === id) {
+      updated = { ...item, ...patch };
+      return updated;
+    }
+    return item;
+  });
+  if (!updated) throw new Error('Data mobil tidak ditemukan.');
+  writeStorage(STORAGE_KEYS.fitments, next);
+  return updated;
+}
+
+export async function deleteCarFitment(id: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { error } = await supabase.from('car_fitments').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    notifyDataChanged(STORAGE_KEYS.fitments);
+    return;
+  }
+
+  const list = readStorage<CarFitment[]>(STORAGE_KEYS.fitments, INITIAL_CAR_FITMENTS);
+  writeStorage(
+    STORAGE_KEYS.fitments,
+    list.filter((item) => item.id !== id)
+  );
+}
+
 // ============================================================
 // WHEELS
 // ============================================================
